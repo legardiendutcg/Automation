@@ -2,11 +2,11 @@
 <!--
 =============================================================
   TCG INTAKE — Le Gardien du TCG (outil back-office)
-  Version : 1.7.1 (Session #33 — 2026-11-26)
+  Version : 1.7.8 (2026-11-26)
   (premier stamp formel de versioning pour l'Integrator —
    suivi désormais sur sa propre piste, distincte de Sales/Master)
 =============================================================
-  1.7.1  2026-11-26  Session #33 — MAPPING PERSISTANT + POKEPEDIA SANS PROXY.
+  1.7.8  2026-11-26  MAPPING PERSISTANT + POKEPEDIA SANS PROXY.
          ⚠️ NON testé navigateur.
          - [Fix 🔴] Les séries validées à l'étape 2 (ou ajoutées via « ⚙ Mapping ») n'étaient
            écrites QUE dans la constante MAPPING en mémoire → perdues au rechargement ; d'où
@@ -24,6 +24,72 @@
            la CSP) ; proxies conservés en repli (thingproxy retiré). Erreur détaillée en
            console + infobulle du statut.
          - [Robustesse] buildPokepediaIndex lit th+td (abréviation = dernière cellule).
+  1.7.7  2026-10-08  30C (ME5.5 · 30 Ans) : longueur du set = 128 → numéros « 129/128 ».
+  1.7.6  2026-10-08  PRIX DE VENTE, EV10.5, QR EN FORMULE, REPRINTS.
+         ⚠️ NON testé navigateur.
+         - [Prix 🔴] La colonne Q recevait le prix CM BRUT (r.prixStr) : la règle de prix
+           ne servait qu'aux étiquettes. Q reçoit désormais le prix de vente (getSellPrice,
+           prix manuel pour les cartes à 0,01€).
+         - [Prix] Nouvelle grille applyPriceRule : arrondi à l'entier supérieur, puis
+           ≤5€ +1 · ≤15€ +2 · ≤25€ +3 · ≤50€ +4 · ≤150€ +5 · >150€ +10.
+         - [Mapping] BLK / WHT (et xBLK / xWHT) : Code_Serie « EV10.5 BLK » / « EV10.5 WHT ».
+         - [QR] Colonne C écrite en formule comme les lignes existantes :
+           ="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data="&D<ligne>
+         - [Reprints] Sets à reprints (CEL Celebrations, 30C 30 Ans / ME5.5) : un cn
+           « CODE NUM » (ex. « GE 106 ») donne le numéro « GE106 » → « Palkia Niv.X GE106 ».
+           Ajout de 30C au MAPPING (ME5.5 · 30 Ans, longueur à compléter).
+  1.7.5  2026-10-08  UPLOAD CSV BLOQUÉ SANS CONNEXION GOOGLE.
+         ⚠️ NON testé navigateur.
+         - [Garde-fou] readFile() et cmReadFile() (drop + sélecteur, onglets 1-4 et 5)
+           refusent le fichier si isAuthenticated() est faux : toast explicite, fichier
+           non lu, sélecteur réinitialisé (le même fichier peut être re-choisi après
+           connexion). Évite de préparer tout un lot qui ne pourra pas être injecté.
+  1.7.4  2026-10-08  GRILLE : extension au nombre exact de lignes.
+         ⚠️ NON testé navigateur.
+         - [Fix] ensureGridRows() ajoutait une marge fixe de 500 lignes vides en bas de
+           l'onglet à chaque extension, quelle que soit la taille du lot.
+           GRID_ROW_MARGIN passe à 0 : on n'ajoute que les lignes réellement manquantes.
+  1.7.3  2026-10-08  LIGNES DE LOT : insertion d'une vraie ligne à chaque lot.
+         ⚠️ NON testé navigateur.
+         - [Fix 🔴] La ligne de lot était ÉCRITE dans la 1re ligne vide de la zone des
+           lots, sans en créer : la zone se remplissait jusqu'à déborder sur la partie
+           cartes. Désormais insertLotRow() insère une ligne (insertDimension, mise en
+           forme héritée de la ligne de lot précédente) avant d'écrire : la zone cartes
+           descend d'une ligne à chaque lot.
+         - cardHeaderRow est décalé de +1 après chaque insertion (sinon plages $F/$Q des
+           formules de lot et lecture des cartes décalées d'une ligne), et la ligne de
+           départ des cartes déjà écrites (undo) aussi.
+         - Garde-fou : erreur explicite si la 1re ligne libre trouvée est dans la zone
+           cartes (au lieu d'écrire par-dessus l'en-tête).
+         - L'annulation (undo) supprime ces lignes insérées : la mise en page revient à
+           l'état d'avant l'injection.
+  1.7.2  2026-10-08  SÉRIES « x », PRIX ≥ 50€, CLÉ EN FORMULE.
+         ⚠️ NON testé navigateur.
+         - [Mapping] Un code série préfixé « x » (stamp / pokéball / masterball, ex. xPRE)
+           n'est plus signalé comme série inconnue : il est résolu sur la série de base
+           (PRE). Seule la série de base est demandée si elle-même est absente du mapping.
+           Une entrée « x… » déjà présente dans MAPPING reste prioritaire.
+         - [Prix] Plus de validation manuelle au-delà de 50€ : la règle ceil+2 du palier
+           20–50€ s'applique aussi au-delà. Les cartes à 0,01€ restent à valider.
+         - [Clé] Colonne D (Key) écrite en FORMULE :
+           =REGEXREPLACE(CONCATENATE(G,"_",REGEXEXTRACT(I,"\S+$"),"_","AAAAMMJJ","_","NNNN"),"[\s/]","")
+           (espaces et « / » retirés de la clé)
+           Date FIGÉE au jour de l'injection (pas TODAY(), volatile : la clé changerait
+           chaque jour et ne correspondrait plus au QR imprimé). Séquence journalière :
+           1re carte du jour = 0010, puis +1 (DAILY_SEQ_START). buildKey() reproduit
+           exactement le résultat de la formule → le QR (col. C) reste identique à D.
+         - [Fix] Les étiquettes générées après injection utilisaient une clé à séquence 1
+           (QR ≠ clé réelle) : elles reprennent désormais la clé effectivement injectée.
+  1.7.1  2026-10-08  DIAGNOSTIC « fichier Office » : message explicite et ciblé.
+         ⚠️ NON testé navigateur.
+         - [Fix] « Sheets METADATA 400 … must not be an Office file » remontait brut
+           pendant l'injection, sans dire QUEL classeur était en cause. Les deux IDs par
+           défaut sont des Google Sheets natives → la cause est un override localStorage
+           (lgdtcg.gsheet.central / .safety, partagé entre les 4 apps) pointant vers un .xlsx.
+         - Helper sheetsError(kind, res, id) utilisé par tous les appels Sheets : en cas
+           de fichier Office, l'erreur nomme le rôle (central / sécurité), l'ID, indique
+           si l'ID vient d'un override et renvoie vers ⚙ Paramètres → « Réinitialiser au
+           défaut ». Les autres erreurs restent inchangées (status + corps de réponse).
   1.7.0  2026-07-30  Session #31 — PANNEAU PARAMÈTRES : fichiers de travail configurables.
          ⚠️ NON testé navigateur.
          - [Feature] Pilule « ⚙ Paramètres » sous la connexion Google → modale permettant
@@ -1306,7 +1372,7 @@ const LOGO_IMG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/4gHYSUNDX1B
 // ============================================================
 // CONFIG
 // ============================================================
-const APP_VERSION = '1.7.1';
+const APP_VERSION = '1.7.8';
 const OAUTH_CLIENT_ID = '774473792747-6ogjf5msksq995s0kssqo61b3co5rj96.apps.googleusercontent.com';
 
 // ── Fichiers de travail ──────────────────────────────────────────────
@@ -1330,7 +1396,7 @@ let cardHeaderResolved = false;
 
 const LOG_SHEET_NAME   = 'LOG_INJECTIONS';
 const BACKUP_SHEET_NAME = 'BACKUP_INJECTIONS';
-const MAPPING_SHEET_NAME = 'MAPPING_SERIES';   // GSheet SÉCURITÉ — séries ajoutées (v1.7.1)
+const MAPPING_SHEET_NAME = 'MAPPING_SERIES';   // GSheet SÉCURITÉ — séries ajoutées (v1.7.8)
 const MAPPING_HEADER = ['setCode', 'Length', 'Extra', 'Code_Serie', 'Nom_Serie', 'Date', 'Utilisateur'];
 const LS_MAPPING_CUSTOM = 'lgdtcg.intake.mapping.custom';
 let lastImportText = null;          // dernier CSV importé (retraitement si le mapping se complète)
@@ -1385,14 +1451,15 @@ const MAPPING = {
   "CRE": { length: 198, extra: null, codeSerie: "EB6.0", nomSerie: "Règne de Glace" },
   "EVS": { length: 203, extra: null, codeSerie: "EB7.0", nomSerie: "Evolution Céleste" },
   "CEL": { length: 25, extra: null, codeSerie: "EB7.5", nomSerie: "Celebrations" },
+  "30C": { length: 128, extra: null, codeSerie: "ME5.5", nomSerie: "30 Ans" },
   "FST": { length: 264, extra: null, codeSerie: "EB8.0", nomSerie: "Poing de Fusion" },
   "BRS": { length: 172, extra: "TG30", codeSerie: "EB9.0", nomSerie: "Stars Etincelantes" },
   "SVI": { length: 198, extra: null, codeSerie: "EV1.0", nomSerie: "Ecarlate et Violet" },
   "DRI": { length: 182, extra: null, codeSerie: "EV10.0", nomSerie: "Rivalités Destinées" },
-  "BLK": { length: 86, extra: null, codeSerie: "EV10.5", nomSerie: "Foudre Noire" },
-  "WHT": { length: 86, extra: null, codeSerie: "EV10.5", nomSerie: "Flamme Blanche" },
-  "xBLK": { length: 86, extra: null, codeSerie: "EV10.5", nomSerie: "Foudre Noire" },
-  "xWHT": { length: 86, extra: null, codeSerie: "EV10.5", nomSerie: "Flamme Blanche" },
+  "BLK": { length: 86, extra: null, codeSerie: "EV10.5 BLK", nomSerie: "Foudre Noire" },
+  "WHT": { length: 86, extra: null, codeSerie: "EV10.5 WHT", nomSerie: "Flamme Blanche" },
+  "xBLK": { length: 86, extra: null, codeSerie: "EV10.5 BLK", nomSerie: "Foudre Noire" },
+  "xWHT": { length: 86, extra: null, codeSerie: "EV10.5 WHT", nomSerie: "Flamme Blanche" },
   "PAL": { length: 193, extra: null, codeSerie: "EV2.0", nomSerie: "Evolutions à Paldéa" },
   "OBF": { length: 197, extra: null, codeSerie: "EV3.0", nomSerie: "Flammes Obsidiennes" },
   "MEW": { length: 165, extra: null, codeSerie: "EV3.5", nomSerie: "151" },
@@ -1637,15 +1704,16 @@ function buildCardNumber(setCode, cn, me) {
   // RT second set (Rivaux Emergents)
   if (/^RT\d+$/i.test(c) && setCode === 'RR') return c;
 
-  // CEL (Celebrations)
+  // Sets anniversaire à reprints (CEL = 25 ans, 30C = 30 ans) : le cn d'un reprint est
+  // « CODE NUM » (ex. « GE 106 ») → numéro = code d'origine + numéro (« GE106 »).
+  if (setCode === 'CEL' || setCode === '30C') {
+    const rp = c.match(/^([A-Za-z][A-Za-z0-9]*)\s+(\S+)$/);
+    if (rp) return rp[1].toUpperCase() + rp[2];
+  }
+
+  // CEL (Celebrations) — set principal
   if (setCode === 'CEL') {
     if (/^\d+$/.test(c)) return c.padStart(3,'0') + '/025';
-    if (c.includes(' ')) {
-      const parts = c.split(' ');
-      const originCode = parts[0]; const originCn = parts[1];
-      const originEntry = MAPPING[originCode] || null;
-      return buildCardNumber(originCode, originCn, originEntry);
-    }
     return c;
   }
 
@@ -1673,8 +1741,16 @@ function buildCardNumber(setCode, cn, me) {
 // ============================================================
 // TRANSFORM ROW
 // ============================================================
+// Code préfixé « x » (ex. xPRE) = variante stamp / pokéball / masterball de la série
+// de base : on la résout sur la série de base, sans entrée dédiée dans MAPPING.
+function resolveSetCode(rawCode) {
+  const c = String(rawCode || '').trim();
+  if (/^x[A-Z0-9]/.test(c) && !MAPPING[c]) return c.slice(1);
+  return c;
+}
+
 function transformRow(row) {
-  const setCode = (row.setCode || '').trim();
+  const setCode = resolveSetCode(row.setCode);
   const cn = (row.cn || '').trim();
   const me = MAPPING[setCode] || null;
   const langue = row.language || '';
@@ -1722,11 +1798,22 @@ function getTodayStr() {
   return d.getFullYear().toString() + String(d.getMonth()+1).padStart(2,'0') + String(d.getDate()).padStart(2,'0');
 }
 
+// Séquence journalière : la 1re carte injectée dans la journée porte 0010.
+const DAILY_SEQ_START = 10;
+
+// Reproduit EXACTEMENT le résultat de la formule écrite en colonne D (buildKeyFormula) :
+// G (code série) _ dernier mot de I (n° de carte) _ date du jour _ séquence sur 4 chiffres.
 function buildKey(codeSerie, nomCarte, dailySeq) {
-  const parts = nomCarte.trim().split(' ');
-  const numero = parts[parts.length-1].replace(/\//g,'').replace(/[^a-zA-Z0-9]/g,'');
-  const cleanCode = codeSerie.replace(/[^a-zA-Z0-9.]/g,'');
-  return `${cleanCode}_${numero}_${getTodayStr()}_${String(dailySeq).padStart(4,'0')}`;
+  const m = String(nomCarte || '').trim().match(/\S+$/);
+  const numero = m ? m[0] : '';
+  return `${String(codeSerie || '')}_${numero}_${getTodayStr()}_${String(dailySeq).padStart(4,'0')}`
+    .replace(/[\s\/]/g, '');   // sans espaces ni « / », comme REGEXREPLACE dans la formule
+}
+
+// Formule de la colonne Key. Date figée (et non TODAY(), volatile) pour que la clé
+// reste stable dans le temps et identique au QR de la colonne C.
+function buildKeyFormula(row, dailySeq) {
+  return `=REGEXREPLACE(CONCATENATE(G${row},"_",REGEXEXTRACT(I${row},"\\S+$"),"_","${getTodayStr()}","_","${String(dailySeq).padStart(4,'0')}"),"[\\s/]","")`;
 }
 
 function buildQRLink(key) {
@@ -1873,15 +1960,26 @@ function renderTable() {
 let seriesResolved = false;
 let pricesComplete = false;
 let highValueComplete = false;    // Section C
-let highValuePrices  = {};        // { rowIndex: prix } for cards >= 50€
+let highValuePrices  = {};        // { rowIndex: prix } pour les cartes à 0.01€ (prix manuel)
 let pokepediaIndex = null;
 
 // ── Prix de vente : règles d'arrondi ─────────────────────────────────────
+// Arrondi à l'entier supérieur, puis majoration selon le palier.
+// (Seuils entiers : comparer le prix brut ou arrondi donne le même palier.)
 function applyPriceRule(prixNum) {
-  if (prixNum <  10) return Math.ceil(prixNum);
-  if (prixNum <  20) return Math.ceil(prixNum) + 1;
-  if (prixNum <  50) return Math.ceil(prixNum) + 2;
-  return null; // validation manuelle requise
+  const p = Math.ceil(prixNum);
+  if (p <=   5) return p + 1;
+  if (p <=  15) return p + 2;
+  if (p <=  25) return p + 3;
+  if (p <=  50) return p + 4;
+  if (p <= 150) return p + 5;
+  return p + 10;
+}
+
+// Prix de vente formaté pour la colonne Q (repli sur le prix CM si aucun prix de vente).
+function sellPriceStr(r) {
+  const sell = getSellPrice(allRows.indexOf(r));
+  return (sell !== null && sell > 0) ? '€' + Number(sell).toFixed(2) : r.prixStr;
 }
 
 function getSellPrice(rowIndex) {
@@ -2101,7 +2199,7 @@ function checkPricesComplete() {
 }
 
 function needsManualPrice(prixNum) {
-  return prixNum >= 50 || prixNum <= 0.01;
+  return prixNum <= 0.01;
 }
 
 function renderHighValueCheck() {
@@ -2120,9 +2218,7 @@ function renderHighValueCheck() {
   body.innerHTML = '';
 
   highCards.forEach(({r, i}) => {
-    const reason = r.prixNum <= 0.01
-      ? '<span class="badge red">Prix bloqué à 0.01€</span>'
-      : '<span class="badge yellow">Prix élevé ≥ 50€</span>';
+    const reason = '<span class="badge red">Prix bloqué à 0.01€</span>';
     const div = document.createElement('div');
     div.className = 'lot-price-row' + (highValuePrices[i] > 0 ? ' price-ok' : ' price-missing');
     div.id = 'hv-row-' + i;
@@ -2270,42 +2366,63 @@ function a1(sheet, rng) {
 async function sheetsGet(range, spreadsheetId = GSHEET_ID) {
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(range)}`;
   const res = await fetch(url, { headers: { Authorization: `Bearer ${gAccessToken}` } });
-  if (!res.ok) throw new Error(`Sheets GET ${res.status}: ${await res.text()}`);
+  if (!res.ok) throw await sheetsError('GET', res, spreadsheetId);
   return res.json();
 }
 
 async function sheetsGetFormulas(range, spreadsheetId = GSHEET_ID) {
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(range)}?valueRenderOption=FORMULA`;
   const res = await fetch(url, { headers: { Authorization: `Bearer ${gAccessToken}` } });
-  if (!res.ok) throw new Error(`Sheets GET FORMULA ${res.status}: ${await res.text()}`);
+  if (!res.ok) throw await sheetsError('GET FORMULA', res, spreadsheetId);
   return res.json();
 }
 
 async function sheetsUpdate(range, values, spreadsheetId = GSHEET_ID) {
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(range)}?valueInputOption=USER_ENTERED`;
   const res = await fetch(url, { method:'PUT', headers: { Authorization:`Bearer ${gAccessToken}`, 'Content-Type':'application/json' }, body: JSON.stringify({ values }) });
-  if (!res.ok) throw new Error(`Sheets UPDATE ${res.status}: ${await res.text()}`);
+  if (!res.ok) throw await sheetsError('UPDATE', res, spreadsheetId);
   return res.json();
 }
 
 async function sheetsAppend(range, values, spreadsheetId = GSHEET_ID) {
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values/${encodeURIComponent(range)}:append?valueInputOption=USER_ENTERED&insertDataOption=INSERT_ROWS`;
   const res = await fetch(url, { method:'POST', headers: { Authorization:`Bearer ${gAccessToken}`, 'Content-Type':'application/json' }, body: JSON.stringify({ values }) });
-  if (!res.ok) throw new Error(`Sheets APPEND ${res.status}: ${await res.text()}`);
+  if (!res.ok) throw await sheetsError('APPEND', res, spreadsheetId);
   return res.json();
 }
 
 async function sheetsBatchUpdate(requests, spreadsheetId = GSHEET_ID) {
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}:batchUpdate`;
   const res = await fetch(url, { method:'POST', headers: { Authorization:`Bearer ${gAccessToken}`, 'Content-Type':'application/json' }, body: JSON.stringify({ requests }) });
-  if (!res.ok) throw new Error(`Sheets BATCH ${res.status}: ${await res.text()}`);
+  if (!res.ok) throw await sheetsError('BATCH', res, spreadsheetId);
   return res.json();
+}
+
+// Construit l'erreur d'un appel Sheets. Cas « fichier Office » (.xlsx importé, refusé
+// par l'API) : message ciblé nommant le classeur en cause et la marche à suivre.
+function sheetIdRole(id) {
+  if (id === GSHEET_ID) return 'fichier central';
+  if (id === SAFETY_GSHEET_ID) return 'fichier sécurité (logs/backups)';
+  return 'classeur';
+}
+async function sheetsError(kind, res, spreadsheetId) {
+  const body = await res.text();
+  if (/must not be an Office file/i.test(body)) {
+    const fromOverride =
+      (spreadsheetId === GSHEET_ID && !!(lsGet(LS_CENTRAL) || '').trim()) ||
+      (spreadsheetId === SAFETY_GSHEET_ID && !!(lsGet(LS_SAFETY) || '').trim());
+    return new Error(`Sheets ${kind} ${res.status}: le ${sheetIdRole(spreadsheetId)} (ID ${spreadsheetId}) est un fichier Office (.xlsx) importé, pas une Google Sheet native — l'API Sheets le refuse. ` +
+      (fromOverride
+        ? `Cet ID vient d'un réglage enregistré dans ⚙ Paramètres (partagé entre les 4 apps) : ouvre ⚙ Paramètres et clique « Réinitialiser au défaut », ou colle l'ID d'une Google Sheet native.`
+        : `Ouvre ce fichier dans Drive → Fichier → Enregistrer au format Google Sheets, puis colle le nouvel ID dans ⚙ Paramètres.`));
+  }
+  return new Error(`Sheets ${kind} ${res.status}: ${body}`);
 }
 
 async function getSpreadsheetSheets(spreadsheetId) {
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets.properties.title`;
   const res = await fetch(url, { headers: { Authorization: `Bearer ${gAccessToken}` } });
-  if (!res.ok) throw new Error(`Sheets METADATA ${res.status}: ${await res.text()}`);
+  if (!res.ok) throw await sheetsError('METADATA', res, spreadsheetId);
   return res.json();
 }
 
@@ -2349,7 +2466,7 @@ function findSheetProps(sheetsArr, title) {
 async function fetchSheetProps(title = SHEET_NAME, spreadsheetId = GSHEET_ID) {
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}?fields=sheets.properties`;
   const res = await fetch(url, { headers: { Authorization: `Bearer ${gAccessToken}` } });
-  if (!res.ok) throw new Error(`Sheets METADATA ${res.status}: ${await res.text()}`);
+  if (!res.ok) throw await sheetsError('METADATA', res, spreadsheetId);
   const data = await res.json();
   const props = findSheetProps(data.sheets, title);
   if (!props) {
@@ -2371,8 +2488,8 @@ async function getSheetId() {
 // Google Sheets refuse toute écriture au-delà du rowCount déclaré de la grille
 // (« exceeds grid limits »). L'onglet cartes se remplit ligne par ligne : dès que
 // l'injection dépasse la dernière ligne existante, on étend la grille AVANT d'écrire.
-// Marge de GRID_ROW_MARGIN lignes pour éviter un appel API à chaque injection.
-const GRID_ROW_MARGIN = 500;
+// Aucune marge : on ajoute exactement les lignes manquantes pour le lot.
+const GRID_ROW_MARGIN = 0;
 async function ensureGridRows(lastRowNeeded) {
   const props = await fetchSheetProps();
   const rowCount = (props.gridProperties && props.gridProperties.rowCount) || 0;
@@ -2647,6 +2764,17 @@ async function ensureCardHeaderRow() {
   return cardHeaderRow;
 }
 
+// Insère une ligne vierge à targetRow dans la zone des lots (formatage hérité de la
+// ligne au-dessus), puis décale cardHeaderRow : toute la zone cartes descend d'une ligne.
+async function insertLotRow(targetRow) {
+  const sheetId = await getSheetId();
+  await sheetsBatchUpdate([{ insertDimension: {
+    range: { sheetId, dimension: 'ROWS', startIndex: targetRow - 1, endIndex: targetRow },
+    inheritFromBefore: targetRow > 2
+  } }]);
+  cardHeaderRow += 1;
+}
+
 async function getFirstEmptyLotRow() {
   try {
     const data = await sheetsGet(a1(SHEET_NAME, `F2:F300`));
@@ -2680,15 +2808,16 @@ async function getLastStockSeq() {
     let maxSeq = 0;
     rows.forEach(r => {
       if (r[0]) {
-        const match = r[0].match(/_(\d{8})_(\d{4})$/);
+        const match = String(r[0]).match(/_(\d{8})_(\d{4})$/);
         if (match && match[1] === today) {
           const seq = parseInt(match[2]);
           if (seq > maxSeq) maxSeq = seq;
         }
       }
     });
-    return maxSeq;
-  } catch(e) { return 0; }
+    // Base de séquence : la prochaine carte prend base+1 → 0010 pour la 1re du jour.
+    return Math.max(maxSeq, DAILY_SEQ_START - 1);
+  } catch(e) { return DAILY_SEQ_START - 1; }
 }
 
 // Read formula row from reference row (last card row before injection)
@@ -2745,8 +2874,6 @@ function buildLotRow(lotName, cardCount, prixAchat, cardsInLot, targetRow) {
 // BUILD CARD ROW
 // ============================================================
 function buildCardRow(r, lotName, dailySeq, formulaTemplates, refRow, targetRow) {
-  const key = buildKey(r.codeSerie, r.nomCarte, dailySeq);
-  const qrLink = buildQRLink(key);
 
   // Adapt formulas from reference row to target row
   const adaptF = (idx) => {
@@ -2756,8 +2883,8 @@ function buildCardRow(r, lotName, dailySeq, formulaTemplates, refRow, targetRow)
   };
 
   return [
-    qrLink,                    // C - QR_Link (URL, encodeURIComponent → sûr)
-    safeForSheets(key),        // D - Key
+    `="https://api.qrserver.com/v1/create-qr-code/?size=150x150&data="&D${targetRow}`, // C - QR_Link (formule)
+    buildKeyFormula(targetRow, dailySeq), // D - Key (formule, valeur = key)
     'Yes',                     // E - Print_Etiquette
     safeForSheets(lotName),    // F - Origine
     safeForSheets(r.codeSerie),// G - Code Série
@@ -2767,7 +2894,7 @@ function buildCardRow(r, lotName, dailySeq, formulaTemplates, refRow, targetRow)
     safeForSheets(r.etat),     // K - Etat
     '', '', '', '', // L M N O (masquées)
     '',             // P - Statut Carte
-    r.prixStr,      // Q - Prix vente (toujours préfixé "€", jamais une formule)
+    sellPriceStr(r),// Q - Prix vente (règle de prix appliquée, préfixé "€", jamais une formule)
     '', '', '', '', // R S T U
     adaptF(0),      // V - Prix achat (formule pro-rata)
     adaptF(1),      // W - Marge
@@ -2943,6 +3070,11 @@ async function injectIntoGSheet(preview = false) {
 
       // 1. Lot row
       const targetLotRow = await getFirstEmptyLotRow();
+      if (targetLotRow >= cardHeaderRow) {
+        throw new Error(`Aucune ligne libre trouvée dans la zone des lots (1re ligne vide : ${targetLotRow}, en-tête cartes : ${cardHeaderRow}). Laisse au moins une ligne vide sous le dernier lot.`);
+      }
+      await insertLotRow(targetLotRow);
+      if (injLog.cardStartRow) injLog.cardStartRow += 1;   // les cartes déjà écrites ont glissé d'une ligne
       const lotRow = buildLotRow(lotName, cardCount, lotPrices[orig]||0, cards, targetLotRow);
       await sheetsUpdate(a1(SHEET_NAME, `A${targetLotRow}:V${targetLotRow}`), [lotRow]);
       logInject('ok', `✓ Ligne de lot insérée (ligne ${targetLotRow})`);
@@ -2964,6 +3096,7 @@ async function injectIntoGSheet(preview = false) {
       cards.forEach((r, idx) => {
         const seq = currentSeq + idx + 1;
         const targetRow = startRow + idx;
+        r._key = buildKey(r.codeSerie, r.nomCarte, seq);   // clé réelle, reprise par les étiquettes
         cardRows.push(buildCardRow(r, lotName, seq, formulaTemplates, lastCardRow, targetRow));
       });
       currentSeq += cardCount;
@@ -3053,6 +3186,7 @@ async function undoLastInjection() {
     logInject('ok', '── ANNULATION TERMINÉE ✓ ──');
     showToast('✓ Injection annulée');
     lastInjection = null;
+    cardHeaderResolved = false;   // les lignes de lot supprimées ont remonté l'en-tête cartes : re-détection
     document.getElementById('btnUndo').classList.add('hidden');
     document.getElementById('btnInject').disabled = false;
     document.getElementById('btnInject').textContent = '↑ Injecter dans Google Sheets';
@@ -3158,7 +3292,7 @@ function initLabelCards() {
     const parts = r.nomCarte.trim().split(' ');
     const numCarte = parts.pop();
     const sellPrice = getSellPrice(i);
-    const key = buildKey(r.codeSerie, r.nomCarte, 1);
+    const key = r._key || buildKey(r.codeSerie, r.nomCarte, DAILY_SEQ_START);
     return {
       nomCarte: parts.join(' '), numCarte,
       codeSerie: r.codeSerie, nomSerie: r.nomSerie,
@@ -3418,7 +3552,7 @@ function updateLabelCount() {
 }
 
 // ============================================================
-// MAPPING PERSISTANT (v1.7.1) — localStorage + onglet MAPPING_SERIES (GSheet SÉCURITÉ)
+// MAPPING PERSISTANT (v1.7.8) — localStorage + onglet MAPPING_SERIES (GSheet SÉCURITÉ)
 // ============================================================
 function normMapEntry(v) {
   return {
@@ -3563,7 +3697,18 @@ dropZone.addEventListener('drop', e => {
 });
 fileInput.addEventListener('change', e => { if (e.target.files[0]) readFile(e.target.files[0]); });
 
+// Aucun CSV n'est accepté sans connexion Google active (sinon le travail de préparation
+// est perdu au moment d'injecter). Réinitialise les sélecteurs pour permettre de
+// re-choisir le même fichier une fois connecté.
+function requireAuthForUpload() {
+  if (isAuthenticated()) return true;
+  showToast('⚠ Connecte-toi à Google avant de charger un CSV');
+  ['fileInput', 'cmFileInput'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  return false;
+}
+
 function readFile(file) {
+  if (!requireAuthForUpload()) return;
   const reader = new FileReader();
   reader.onload = e => routeDroppedFile(e.target.result);
   reader.readAsText(file, 'UTF-8');
@@ -3621,7 +3766,7 @@ document.getElementById('filterLang').addEventListener('change', renderTable);
 
 // Init
 document.getElementById('appVer').textContent = 'v' + APP_VERSION;
-loadCustomMappingLocal();   // séries ajoutées lors des imports précédents (v1.7.1)
+loadCustomMappingLocal();   // séries ajoutées lors des imports précédents (v1.7.8)
 document.getElementById('mappingCount').textContent = Object.keys(MAPPING).length + ' séries';
 // Accès direct à l'étape 4 (impression d'étiquettes) sans passer par un import :
 // utile pour réimprimer ou pour le mode "étiquettes prioritaires".
@@ -3654,7 +3799,7 @@ function cmColIndex(letters){ let n=0; for(const c of String(letters).toUpperCas
 async function sheetsValuesBatchUpdate(data, spreadsheetId = GSHEET_ID){
   const url=`https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values:batchUpdate`;
   const res=await fetch(url,{ method:'POST', headers:{ Authorization:`Bearer ${gAccessToken}`, 'Content-Type':'application/json' }, body: JSON.stringify({ valueInputOption:'RAW', data }) });
-  if(!res.ok) throw new Error(`Sheets VALUES BATCH ${res.status}: ${await res.text()}`);
+  if(!res.ok) throw await sheetsError('VALUES BATCH', res, spreadsheetId);
   return res.json();
 }
 
@@ -3665,6 +3810,7 @@ function cmLog(type,msg){
 }
 
 function cmReadFile(file){
+  if (!requireAuthForUpload()) return;
   const reader=new FileReader();
   reader.onload=e=>routeDroppedFile(e.target.result);
   reader.readAsText(file,'UTF-8');
