@@ -2,10 +2,21 @@
 <!--
 =============================================================
   TCG INTAKE — Le Gardien du TCG (outil back-office)
-  Version : 1.7.8 (2026-11-26)
+  Version : 1.7.9 (2026-11-30)
   (premier stamp formel de versioning pour l'Integrator —
    suivi désormais sur sa propre piste, distincte de Sales/Master)
 =============================================================
+  1.7.9  2026-11-30  MAPPING 100 % GSHEET.
+         ⚠️ NON testé navigateur.
+         - [Mapping] La table MAPPING codée en dur (195 séries) est retirée du code : la
+           source unique est l'onglet MAPPING_SERIES de la GSheet SÉCURITÉ (même format,
+           append-only, dernière ligne par setCode gagnante). Le cache localStorage
+           'lgdtcg.intake.mapping.custom' contient désormais tout le mapping relu.
+         - [Garde-fou] Au dépôt d'un CSV cartes, on attend la fin du chargement de
+           MAPPING_SERIES (ensureMappingRemote, chargement unique partagé avec la connexion)
+           avant processFile() → plus de séries « inconnues » parasites ni de requêtes
+           Poképédia en rafale si le CSV arrive avant le mapping. Si le mapping reste vide
+           (onglet absent/illisible), l'import est refusé avec un message explicite.
   1.7.8  2026-11-26  MAPPING PERSISTANT + POKEPEDIA SANS PROXY.
          ⚠️ NON testé navigateur.
          - [Fix 🔴] Les séries validées à l'étape 2 (ou ajoutées via « ⚙ Mapping ») n'étaient
@@ -1372,7 +1383,7 @@ const LOGO_IMG = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/4gHYSUNDX1B
 // ============================================================
 // CONFIG
 // ============================================================
-const APP_VERSION = '1.7.8';
+const APP_VERSION = '1.7.9';
 const OAUTH_CLIENT_ID = '774473792747-6ogjf5msksq995s0kssqo61b3co5rj96.apps.googleusercontent.com';
 
 // ── Fichiers de travail ──────────────────────────────────────────────
@@ -1396,11 +1407,12 @@ let cardHeaderResolved = false;
 
 const LOG_SHEET_NAME   = 'LOG_INJECTIONS';
 const BACKUP_SHEET_NAME = 'BACKUP_INJECTIONS';
-const MAPPING_SHEET_NAME = 'MAPPING_SERIES';   // GSheet SÉCURITÉ — séries ajoutées (v1.7.8)
+const MAPPING_SHEET_NAME = 'MAPPING_SERIES';   // GSheet SÉCURITÉ — source unique du mapping (v1.7.9)
 const MAPPING_HEADER = ['setCode', 'Length', 'Extra', 'Code_Serie', 'Nom_Serie', 'Date', 'Utilisateur'];
 const LS_MAPPING_CUSTOM = 'lgdtcg.intake.mapping.custom';
 let lastImportText = null;          // dernier CSV importé (retraitement si le mapping se complète)
 let mappingRemoteLoaded = false;
+let mappingLoadPromise = null;      // chargement MAPPING_SERIES en cours (partagé)
 
 const GSHEET_SCOPES   = 'https://www.googleapis.com/auth/spreadsheets';
 
@@ -1425,203 +1437,10 @@ let _sheetId     = null;
 // ============================================================
 // MAPPING
 // ============================================================
-const MAPPING = {
-  "CLF": { length: 32, extra: null, codeSerie: "CLF", nomSerie: "Pokémon Card Game Classic: Charizard & Ho-Oh ex Deck" },
-  "CLK": { length: 32, extra: null, codeSerie: "CLK", nomSerie: "Pokémon Card Game Classic: Blastoise & Suicune ex Deck" },
-  "CLL": { length: 32, extra: null, codeSerie: "CLL", nomSerie: "Pokémon Card Game Classic: Venusaur & Lugia ex Deck" },
-  "DP": { length: 130, extra: null, codeSerie: "DP1.0", nomSerie: "Diamant et Perle" },
-  "MT": { length: 123, extra: null, codeSerie: "DP2.0", nomSerie: "Trésors Mystérieux" },
-  "SW": { length: 132, extra: null, codeSerie: "DP3.0", nomSerie: "Merveilles Secrètes" },
-  "GE": { length: 106, extra: null, codeSerie: "DP4.0", nomSerie: "Duels au sommet" },
-  "MD": { length: 100, extra: null, codeSerie: "DP5.0", nomSerie: "Aube Majestueuse" },
-  "LA": { length: 146, extra: null, codeSerie: "DP6.0", nomSerie: "Eveil des Légendes" },
-  "STF": { length: 100, extra: null, codeSerie: "DP7.0", nomSerie: "Tempête" },
-  "SSH": { length: 202, extra: null, codeSerie: "EB1.0", nomSerie: "Epée et Bouclier" },
-  "ASR": { length: 189, extra: "TG30", codeSerie: "EB10.0", nomSerie: "Astres Radieux" },
-  "PGO": { length: 78, extra: null, codeSerie: "EB10.5", nomSerie: "Pokemon Go" },
-  "LOR": { length: 196, extra: "TG30", codeSerie: "EB11.0", nomSerie: "Origine Perdue" },
-  "SIT": { length: 195, extra: "TG30", codeSerie: "EB12.0", nomSerie: "Tempête Argentée" },
-  "CRZ": { length: 159, extra: "GG70", codeSerie: "EB12.5", nomSerie: "Zénith Suprême" },
-  "RCL": { length: 192, extra: null, codeSerie: "EB2.0", nomSerie: "Clash des Rebelles" },
-  "DAA": { length: 189, extra: null, codeSerie: "EB3.0", nomSerie: "Ténèbres Embrasées" },
-  "CPA": { length: 73, extra: null, codeSerie: "EB3.5", nomSerie: "La Voie du Maître" },
-  "VIV": { length: 185, extra: null, codeSerie: "EB4.0", nomSerie: "Voltage Eclatant" },
-  "SHF": { length: 72, extra: "SV122", codeSerie: "EB4.5", nomSerie: "Destinées Radieuses" },
-  "BST": { length: 163, extra: null, codeSerie: "EB5.0", nomSerie: "Styles de Combat" },
-  "CRE": { length: 198, extra: null, codeSerie: "EB6.0", nomSerie: "Règne de Glace" },
-  "EVS": { length: 203, extra: null, codeSerie: "EB7.0", nomSerie: "Evolution Céleste" },
-  "CEL": { length: 25, extra: null, codeSerie: "EB7.5", nomSerie: "Celebrations" },
-  "30C": { length: 128, extra: null, codeSerie: "ME5.5", nomSerie: "30 Ans" },
-  "FST": { length: 264, extra: null, codeSerie: "EB8.0", nomSerie: "Poing de Fusion" },
-  "BRS": { length: 172, extra: "TG30", codeSerie: "EB9.0", nomSerie: "Stars Etincelantes" },
-  "SVI": { length: 198, extra: null, codeSerie: "EV1.0", nomSerie: "Ecarlate et Violet" },
-  "DRI": { length: 182, extra: null, codeSerie: "EV10.0", nomSerie: "Rivalités Destinées" },
-  "BLK": { length: 86, extra: null, codeSerie: "EV10.5 BLK", nomSerie: "Foudre Noire" },
-  "WHT": { length: 86, extra: null, codeSerie: "EV10.5 WHT", nomSerie: "Flamme Blanche" },
-  "xBLK": { length: 86, extra: null, codeSerie: "EV10.5 BLK", nomSerie: "Foudre Noire" },
-  "xWHT": { length: 86, extra: null, codeSerie: "EV10.5 WHT", nomSerie: "Flamme Blanche" },
-  "PAL": { length: 193, extra: null, codeSerie: "EV2.0", nomSerie: "Evolutions à Paldéa" },
-  "OBF": { length: 197, extra: null, codeSerie: "EV3.0", nomSerie: "Flammes Obsidiennes" },
-  "MEW": { length: 165, extra: null, codeSerie: "EV3.5", nomSerie: "151" },
-  "PAR": { length: 182, extra: null, codeSerie: "EV4.0", nomSerie: "Faille Paradoxe" },
-  "PAF": { length: 91, extra: null, codeSerie: "EV4.5", nomSerie: "Destinées de Paldéa" },
-  "TEF": { length: 162, extra: null, codeSerie: "EV5.0", nomSerie: "Forces Temporelles" },
-  "TWM": { length: 167, extra: null, codeSerie: "EV6.0", nomSerie: "Mascarade Crépusculaire" },
-  "SFA": { length: 64, extra: null, codeSerie: "EV6.5", nomSerie: "Fable Nébuleuse" },
-  "SCR": { length: 142, extra: null, codeSerie: "EV7.0", nomSerie: "Couronne Stellaire" },
-  "SSP": { length: 191, extra: null, codeSerie: "EV8.0", nomSerie: "Etincelles Déferlantes" },
-  "PRE": { length: 131, extra: null, codeSerie: "EV8.5", nomSerie: "Evolutions Prismatiques" },
-  "xPRE": { length: 131, extra: null, codeSerie: "EV8.5", nomSerie: "Evolutions Prismatiques" },
-  "JTG": { length: 159, extra: null, codeSerie: "EV9.0", nomSerie: "Aventures Ensemble" },
-  "RS": { length: 109, extra: null, codeSerie: "EX1.0", nomSerie: "Rubis et Saphir" },
-  "LM": { length: 92, extra: null, codeSerie: "EX11.0", nomSerie: "Créateurs de Légendes" },
-  "HP": { length: 110, extra: null, codeSerie: "EX12.0", nomSerie: "Fantômes Holon" },
-  "CG": { length: 100, extra: null, codeSerie: "EX13.0", nomSerie: "Gardiens de Cristal" },
-  "DF": { length: 101, extra: null, codeSerie: "EX14.0", nomSerie: "Îles des Dragons" },
-  "PK": { length: 108, extra: null, codeSerie: "EX15.0", nomSerie: "Gardiens du Pouvoir" },
-  "SS": { length: 100, extra: null, codeSerie: "EX2.0", nomSerie: "Tempête de Sable" },
-  "MA": { length: 95, extra: null, codeSerie: "EX5.0", nomSerie: "Team Aqua Team Magma" },
-  "DX": { length: 107, extra: null, codeSerie: "EX6.0", nomSerie: "Deoxys" },
-  "EM": { length: 106, extra: null, codeSerie: "EX7.0", nomSerie: "Emeraude" },
-  "HL": { length: 101, extra: null, codeSerie: "EX8.0", nomSerie: "Légendes Oubliées" },
-  "DS": { length: 113, extra: null, codeSerie: "EX10.0", nomSerie: "Espèces Delta" },
-  "UF": { length: 115, extra: null, codeSerie: "EX9.0", nomSerie: "Forces Cachées" },
-  "UL": { length: 95, extra: null, codeSerie: "HGSS2.0", nomSerie: "Déchaînement" },
-  "UD": { length: 90, extra: null, codeSerie: "HGSS3.0", nomSerie: "Indomptable" },
-  "TM": { length: 109, extra: null, codeSerie: "HGSS4.0", nomSerie: "Triomphe" },
-  "m1S": { length: 63, extra: null, codeSerie: "m1S", nomSerie: "Mega Symphonia" },
-  "m2a": { length: 193, extra: null, codeSerie: "m2a", nomSerie: "Mega Dream" },
-  "MCD11": { length: 12, extra: null, codeSerie: "MCD11", nomSerie: "McDo 2011" },
-  "MCD13": { length: 12, extra: null, codeSerie: "MCD13", nomSerie: "McDo 2013" },
-  "MCD14": { length: 12, extra: null, codeSerie: "MCD14", nomSerie: "McDo 2014" },
-  "MCD15": { length: 12, extra: null, codeSerie: "MCD15", nomSerie: "McDo 2015" },
-  "MCD16": { length: 12, extra: null, codeSerie: "MCD16", nomSerie: "McDo 2016" },
-  "MCD17": { length: 12, extra: null, codeSerie: "MCD17", nomSerie: "McDo 2017" },
-  "MCD18": { length: 40, extra: null, codeSerie: "MCD18", nomSerie: "McDo 2018" },
-  "MCD18F": { length: 40, extra: null, codeSerie: "MCD18", nomSerie: "McDo 2018" },
-  "MCD19F": { length: 40, extra: null, codeSerie: "MCD19", nomSerie: "McDo 2019" },
-  "MCD22": { length: 15, extra: null, codeSerie: "MCD22", nomSerie: "McDo 2022" },
-  "M23": { length: 15, extra: null, codeSerie: "MCD23", nomSerie: "McDo 2023" },
-  "M24": { length: 15, extra: null, codeSerie: "MCD24", nomSerie: "McDo 2024" },
-  "MCD25": { length: 25, extra: null, codeSerie: "MCD25", nomSerie: "McDo 2025" },
-  "MEG": { length: 132, extra: null, codeSerie: "ME1.0", nomSerie: "Méga Evolution" },
-  "xMEG": { length: 132, extra: null, codeSerie: "ME1.0", nomSerie: "Méga Evolutions" },
-  "PFL": { length: 94, extra: null, codeSerie: "ME2.0", nomSerie: "Flammes Phantasmagoriques" },
-  "ASC": { length: 217, extra: null, codeSerie: "ME2.5", nomSerie: "Héros Transcendants" },
-  "POR": { length: 88, extra: null, codeSerie: "ME3.0", nomSerie: "Équilibre Parfait" },
-  "CRI": { length: 86, extra: null, codeSerie: "ME4.0", nomSerie: "Chaos Ascendant" },
-  "PBL": { length: null, extra: null, codeSerie: "ME5.0", nomSerie: "Nuit Noire" },
-  "DEX": { length: 108, extra: null, codeSerie: "NB5.0", nomSerie: "Explorateurs Obscurs" },
-  "BLW": { length: 114, extra: null, codeSerie: "NB1.0", nomSerie: "Noir et Blanc" },
-  "EPO": { length: 98, extra: null, codeSerie: "NB2.0", nomSerie: "Pouvoirs Émergents" },
-  "NVI": { length: 101, extra: null, codeSerie: "NB3.0", nomSerie: "Nobles Victoires" },
-  "NXD": { length: 99, extra: null, codeSerie: "NB4.0", nomSerie: "Destinées Futures" },
-  "DRV": { length: 20, extra: null, codeSerie: "NB5.5", nomSerie: "Coffre des Dragons" },
-  "DRX": { length: 124, extra: null, codeSerie: "NB6.0", nomSerie: "Dragons Exaltés" },
-  "BCR": { length: 149, extra: null, codeSerie: "NB7.0", nomSerie: "Frontières Franchies" },
-  "PLS": { length: 135, extra: null, codeSerie: "NB8.0", nomSerie: "Tempête Plasma" },
-  "PLF": { length: 116, extra: null, codeSerie: "NB9.0", nomSerie: "Glaciation Plasma" },
-  "PLB": { length: 101, extra: null, codeSerie: "NB10.0", nomSerie: "Explosion Plasma" },
-  "LTR": { length: 113, extra: null, codeSerie: "NB11.0", nomSerie: "Trésors Légendaires" },
-  "PL": { length: 127, extra: null, codeSerie: "PL1.0", nomSerie: "Platine" },
-  "RR": { length: 111, extra: null, codeSerie: "PL2.0", nomSerie: "Rivaux Emergents" },
-  "SV": { length: 147, extra: null, codeSerie: "PL3.0", nomSerie: "Vainqueurs Suprêmes" },
-  "AR": { length: 99, extra: null, codeSerie: "PL4.0", nomSerie: "Platinum Arceus" },
-  "POP2": { length: 17, extra: null, codeSerie: "POP2", nomSerie: "POP Série 2" },
-  "POP3": { length: 17, extra: null, codeSerie: "POP3", nomSerie: "POP Série 3" },
-  "POP4": { length: 17, extra: null, codeSerie: "POP4", nomSerie: "POP Série 4" },
-  "POP5": { length: 17, extra: null, codeSerie: "POP5", nomSerie: "POP Series 5" },
-  "POP6": { length: 17, extra: null, codeSerie: "POP6", nomSerie: "POP Series 6" },
-  "POP7": { length: 17, extra: null, codeSerie: "POP7", nomSerie: "POP Série 7" },
-  "POP8": { length: 17, extra: null, codeSerie: "POP8", nomSerie: "POP Series 8" },
-  "POP9": { length: 17, extra: null, codeSerie: "POP9", nomSerie: "POP Série 9" },
-  "PPS1": { length: null, extra: null, codeSerie: "PPS1", nomSerie: "Play! Pokémon Prize Pack Series 1" },
-  "BW": { length: null, extra: null, codeSerie: "Promos", nomSerie: "Promos NB" },
-  "SM": { length: null, extra: null, codeSerie: "Promos", nomSerie: "Promos SL" },
-  "SVP": { length: null, extra: null, codeSerie: "Promos", nomSerie: "Promos EV" },
-  "SWSH": { length: null, extra: null, codeSerie: "Promos", nomSerie: "Promos EB" },
-  "WP": { length: null, extra: null, codeSerie: "Promos", nomSerie: "Promos WOTC" },
-  "XYPR": { length: null, extra: null, codeSerie: "Promos", nomSerie: "Promos XY" },
-  "PWC": { length: null, extra: null, codeSerie: "Promos", nomSerie: "Promos WOTC" },
-  "DPPR": { length: null, extra: null, codeSerie: "Promos", nomSerie: "Promos DP" },
-  "UNP": { length: null, extra: null, codeSerie: "Promos", nomSerie: "Promos" },
-  "HGSS": { length: null, extra: null, codeSerie: "Promos", nomSerie: "Promos HGSS" },
-  "MEP": { length: null, extra: null, codeSerie: "Promos", nomSerie: "Promos ME" },
-  "SVP JPN": { length: null, extra: null, codeSerie: "Promos JPN", nomSerie: "Promos SV" },
-  "s12a": { length: 172, extra: null, codeSerie: "s12a", nomSerie: "VSTAR Universe" },
-  "s6a": { length: 69, extra: null, codeSerie: "s6a", nomSerie: "Eevee Heroes" },
-  "s6K": { length: 70, extra: null, codeSerie: "s6K", nomSerie: "Jet Black Spirit" },
-  "SUM": { length: 149, extra: null, codeSerie: "SL1.0", nomSerie: "Soleil et Lune" },
-  "UNB": { length: 214, extra: null, codeSerie: "SL10.0", nomSerie: "Alliance Infaillible" },
-  "UNM": { length: 236, extra: null, codeSerie: "SL11.0", nomSerie: "Harmonie des Esprits" },
-  "HIF": { length: 68, extra: "SV94", codeSerie: "SL11.5", nomSerie: "Destinées Occultes" },
-  "CEC": { length: 236, extra: null, codeSerie: "SL12.0", nomSerie: "Eclipse Cosmique" },
-  "GRI": { length: 145, extra: null, codeSerie: "SL2.0", nomSerie: "Gardiens Ascendants" },
-  "BUS": { length: 147, extra: null, codeSerie: "SL3.0", nomSerie: "Ombres Ardentes" },
-  "SLG": { length: 73, extra: null, codeSerie: "SL3.5", nomSerie: "Légendes Brillantes" },
-  "CIN": { length: 111, extra: null, codeSerie: "SL4.0", nomSerie: "Invasion Carmin" },
-  "UPR": { length: 156, extra: null, codeSerie: "SL5.0", nomSerie: "Ultra Prisme" },
-  "FLI": { length: 131, extra: null, codeSerie: "SL6.0", nomSerie: "Lumière Interdite" },
-  "CES": { length: 168, extra: null, codeSerie: "SL7.0", nomSerie: "Tempête Céleste" },
-  "DRM": { length: 70, extra: null, codeSerie: "SL7.5", nomSerie: "Majesté des Dragons" },
-  "LOT": { length: 214, extra: null, codeSerie: "SL8.0", nomSerie: "Tonnerre Perdu" },
-  "TEU": { length: 181, extra: null, codeSerie: "SL9.0", nomSerie: "Duo de Choc" },
-  "sm10": { length: 95, extra: null, codeSerie: "sm10", nomSerie: "Double Blaze" },
-  "sv11b": { length: 86, extra: null, codeSerie: "sv11b", nomSerie: "Black Bolt" },
-  "sv11W": { length: 86, extra: null, codeSerie: "sv11W", nomSerie: "White Flare JP" },
-  "sv1a": { length: 73, extra: null, codeSerie: "sv1a", nomSerie: "Triple Beat" },
-  "sv3": { length: 108, extra: null, codeSerie: "sv3", nomSerie: "Ruler of the Black Flame" },
-  "sv4a": { length: 190, extra: null, codeSerie: "sv4a", nomSerie: "Shint Treasure ex" },
-  "sv4K": { length: 66, extra: null, codeSerie: "sv4k", nomSerie: "Ancient Roar" },
-  "sv5a": { length: 66, extra: null, codeSerie: "sv5a", nomSerie: "Crimson Haze" },
-  "sv5M": { length: 71, extra: null, codeSerie: "sv5M", nomSerie: "Cyber Judge" },
-  "sv6": { length: 101, extra: null, codeSerie: "sv6", nomSerie: "Mask of Change" },
-  "sv6a": { length: 64, extra: null, codeSerie: "sv6a", nomSerie: "Night Wanderer" },
-  "sv7": { length: 102, extra: null, codeSerie: "sv7", nomSerie: "Stellar Miracle" },
-  "sv8a": { length: 187, extra: null, codeSerie: "sv8a", nomSerie: "Terastal Festival ex" },
-  "xsv8a": { length: 187, extra: null, codeSerie: "sv8a", nomSerie: "Terastal Festival ex" },
-  "sv9": { length: 100, extra: null, codeSerie: "sv9", nomSerie: "Battle Partners" },
-  "sv9a": { length: 63, extra: null, codeSerie: "sv9a", nomSerie: "Heat Wave Arena" },
-  "TK11": { length: 100, extra: null, codeSerie: "tk11", nomSerie: "Lost Abyss" },
-  "BS": { length: 102, extra: null, codeSerie: "WOTC1.0", nomSerie: "Set de Base" },
-  "JU": { length: 64, extra: null, codeSerie: "WOTC2.0", nomSerie: "Jungle" },
-  "FO": { length: 62, extra: null, codeSerie: "WOTC3.0", nomSerie: "Fossil" },
-  "TR": { length: 82, extra: null, codeSerie: "WOTC4.0", nomSerie: "Team Rocket" },
-  "NG": { length: 111, extra: null, codeSerie: "WOTC5.0", nomSerie: "Neo Genesis" },
-  "NR": { length: 64, extra: null, codeSerie: "WOTC6.0", nomSerie: "Neo Revelation" },
-  "NDE": { length: 105, extra: null, codeSerie: "WOTC8.0", nomSerie: "Neo Destiny" },
-  "EX": { length: 165, extra: null, codeSerie: "WOTC9.0", nomSerie: "Expedition" },
-  "XY": { length: 146, extra: null, codeSerie: "XY1.0", nomSerie: "XY" },
-  "GEN": { length: 83, extra: "RC32", codeSerie: "XY10.5", nomSerie: "Generations" },
-  "STS": { length: 114, extra: null, codeSerie: "XY11.0", nomSerie: "Offensive Vapeur" },
-  "EVO": { length: 108, extra: null, codeSerie: "XY12.0", nomSerie: "Evolutions" },
-  "FLF": { length: 106, extra: null, codeSerie: "XY2.0", nomSerie: "Etincelles" },
-  "FFI": { length: 111, extra: null, codeSerie: "XY3.0", nomSerie: "Poings Furieux" },
-  "KSS": { length: 39, extra: null, codeSerie: "XY0.0", nomSerie: "Bienvenue à Kalos" },
-  "PHF": { length: 119, extra: null, codeSerie: "XY4.0", nomSerie: "Vigueur Spectrale" },
-  "PRC": { length: 160, extra: null, codeSerie: "XY5.0", nomSerie: "Primo-Choc" },
-  "ROS": { length: 108, extra: null, codeSerie: "XY6.0", nomSerie: "Ciel Rugissant" },
-  "AOR": { length: 98, extra: null, codeSerie: "XY7.0", nomSerie: "Origines Antiques" },
-  "BKT": { length: 162, extra: null, codeSerie: "XY8.0", nomSerie: "Impulsion Turbo" },
-  "XY8b": { length: 54, extra: null, codeSerie: "XY8b", nomSerie: "Explosive Warrior" },
-  "BKP": { length: 122, extra: null, codeSerie: "XY9.0", nomSerie: "Rupture Turbo" },
-  "FCO": { length: 124, extra: null, codeSerie: "XY10.0", nomSerie: "Impact des Destins" },
-  "DCR": { length: null, extra: null, codeSerie: "DC1.0", nomSerie: "Double Danger" },
-  "FL": { length: 112, extra: null, codeSerie: "EX4.0", nomSerie: "Rouge Feu Vert Feuille" },
-  "AQ": { length: 147, extra: "H32", codeSerie: "WOTC10.0", nomSerie: "Aquapolis" },
-  "SK": { length: 144, extra: null, codeSerie: "WOTC11.0", nomSerie: "Skyridge" },
-  "LC": { length: 110, extra: null, codeSerie: "WOTC_LC", nomSerie: "Legendary Collection" },
-  "B2": { length: 130, extra: null, codeSerie: "WOTC_B2", nomSerie: "Base Set 2" },
-  "GC": { length: 132, extra: null, codeSerie: "WOTC_GC", nomSerie: "Gym Challenge" },
-  "GH": { length: 132, extra: null, codeSerie: "WOTC_GH", nomSerie: "Gym Heroes" },
-  "N2": { length: 75, extra: null, codeSerie: "WOTC_N2", nomSerie: "Neo Discovery" },
-  "DR": { length: 97, extra: null, codeSerie: "EX3.0", nomSerie: "Dragon" },
-  "PLF_nb": { length: 116, extra: null, codeSerie: "NB9.0", nomSerie: "Glaciation Plasma" },
-  "HS": { length: 123, extra: null, codeSerie: "HGSS1.0", nomSerie: "Heart Gold Soul Silver" },
-  "CL": { length: 95, extra: "SL11", codeSerie: "HGSS5.0", nomSerie: "Appel des Légendes" },
-  "SF": { length: 100, extra: null, codeSerie: "DP7.0", nomSerie: "Tempête" },
-  "xJTG": { length: 159, extra: null, codeSerie: "JTG", nomSerie: "Aventures Ensemble" },
-};
+// v1.7.9 : la table n'est plus codée en dur. Source unique = onglet MAPPING_SERIES
+// de la GSheet SÉCURITÉ (chargé après connexion Google), avec cache localStorage
+// (LS_MAPPING_CUSTOM) pour l'affichage au démarrage.
+const MAPPING = {};
 
 // ============================================================
 // CSV PARSING
@@ -2345,7 +2164,7 @@ function toggleAuth() {
 function waitForGis(t=10000){ return new Promise((res,rej)=>{ if(window.google&&google.accounts&&google.accounts.oauth2) return res(); const t0=Date.now(); const iv=setInterval(()=>{ if(window.google&&google.accounts&&google.accounts.oauth2){clearInterval(iv);res();} else if(Date.now()-t0>t){clearInterval(iv);rej(new Error('GIS'));} },100); }); }
 async function initGisClient(){ try{ await waitForGis(); }catch(e){ showToast('⚠ Google Identity non chargé'); return; } tokenClient=google.accounts.oauth2.initTokenClient({ client_id:OAUTH_CLIENT_ID, scope:GSHEET_SCOPES+' https://www.googleapis.com/auth/userinfo.email profile', callback:onTokenResponse, error_callback:onAuthError }); gisReady=true; }
 function requestToken(i){ if(!gisReady||!tokenClient){ if(i) showToast('⚠ Auth pas prête (recharge la page)'); return; } pendingInteractive=i; try{ tokenClient.requestAccessToken({prompt:''}); }catch(e){ onAuthError({type:'request_failed'}); } }
-async function onTokenResponse(resp){ if(!resp||resp.error||!resp.access_token){ onAuthError(resp||{type:'no_token'}); return; } gAccessToken=resp.access_token; gTokenExpiry=Date.now()+(parseInt(resp.expires_in||'3600',10)*1000); scheduleTokenRefresh(); if(!gUserEmail) await fetchUserInfo(); updateAuthUI(); if(!mappingRemoteLoaded) loadCustomMappingRemote(); if(pendingInteractive) showToast('✓ Connecté · '+(gUserName||gUserEmail||'Google')); pendingInteractive=false; }
+async function onTokenResponse(resp){ if(!resp||resp.error||!resp.access_token){ onAuthError(resp||{type:'no_token'}); return; } gAccessToken=resp.access_token; gTokenExpiry=Date.now()+(parseInt(resp.expires_in||'3600',10)*1000); scheduleTokenRefresh(); if(!gUserEmail) await fetchUserInfo(); updateAuthUI(); if(!mappingRemoteLoaded) ensureMappingRemote(); if(pendingInteractive) showToast('✓ Connecté · '+(gUserName||gUserEmail||'Google')); pendingInteractive=false; }
 function onAuthError(err){ const m=(err&&(err.type||err.error||err.message))||'inconnue'; if(m==='popup_failed_to_open') showToast('⚠ Popup bloquée — autorise les popups'); else if(pendingInteractive&&m!=='popup_closed') showToast('✗ Connexion : '+m); pendingInteractive=false; updateAuthUI(); }
 function scheduleTokenRefresh(){ if(refreshTimer) clearTimeout(refreshTimer); const d=Math.max(10000,gTokenExpiry-Date.now()-5*60*1000); refreshTimer=setTimeout(()=>{ if(gAccessToken) requestToken(false); },d); }
 async function fetchUserInfo(){ try{ const res=await fetch('https://www.googleapis.com/oauth2/v2/userinfo',{headers:{Authorization:'Bearer '+gAccessToken}}); const info=await res.json(); gUserEmail=info.email||''; gUserName=info.name||info.email||''; }catch(e){} }
@@ -3600,6 +3419,13 @@ async function persistMappingEntries(entries) {   // entries : [[setCode, entry]
     return false;
   }
 }
+// Chargement unique et partagé : la connexion Google et le dépôt d'un CSV peuvent
+// le demander en même temps ; tous deux attendent la même promesse.
+function ensureMappingRemote() {
+  if (mappingRemoteLoaded || !isAuthenticated()) return Promise.resolve();
+  if (!mappingLoadPromise) mappingLoadPromise = loadCustomMappingRemote().finally(() => { mappingLoadPromise = null; });
+  return mappingLoadPromise;
+}
 async function loadCustomMappingRemote() {
   if (!isAuthenticated()) return;
   let sid; try { sid = getSafetySpreadsheetId(); } catch(e) { return; }
@@ -3726,7 +3552,18 @@ function intakeSniff(text){
 }
 function routeDroppedFile(text){
   if(intakeSniff(text)==='idproduct'){ try{ cmParseAssign(text); }catch(e){ showToast('⚠ '+(e.message||e)); } }
-  else { setIntakeMode('cards'); lastImportText = text; processFile(text); }
+  else {
+    setIntakeMode('cards');
+    // v1.7.9 : le mapping vit dans la GSheet → on attend qu'il soit chargé avant de traiter.
+    ensureMappingRemote().then(() => {
+      if (!Object.keys(MAPPING).length) {
+        showToast('⚠ Mapping des séries vide : onglet ' + MAPPING_SHEET_NAME + ' introuvable ou illisible dans la GSheet SÉCURITÉ');
+        ['fileInput', 'cmFileInput'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+        return;
+      }
+      lastImportText = text; processFile(text);
+    });
+  }
 }
 // Mode UI : 'idproduct' masque les étapes 1-4 (write-back seul) ; 'cards' les réaffiche.
 // L'étape 5 reste toujours visible pour pouvoir basculer (pas de cul-de-sac).
@@ -3766,7 +3603,7 @@ document.getElementById('filterLang').addEventListener('change', renderTable);
 
 // Init
 document.getElementById('appVer').textContent = 'v' + APP_VERSION;
-loadCustomMappingLocal();   // séries ajoutées lors des imports précédents (v1.7.8)
+loadCustomMappingLocal();   // cache local du mapping (relu depuis MAPPING_SERIES à la connexion)
 document.getElementById('mappingCount').textContent = Object.keys(MAPPING).length + ' séries';
 // Accès direct à l'étape 4 (impression d'étiquettes) sans passer par un import :
 // utile pour réimprimer ou pour le mode "étiquettes prioritaires".
